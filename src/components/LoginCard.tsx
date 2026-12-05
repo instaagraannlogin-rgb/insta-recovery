@@ -1,17 +1,15 @@
 import {FormEvent, useRef, useState} from 'react';
-import {Eye, EyeOff, Loader2, Lock, User} from 'lucide-react';
-import {AppSession, apiRequest} from '../utils/apiClient';
+import {Eye, EyeOff, Lock, User} from 'lucide-react';
 import {
   MAX_ACCOUNT_LENGTH,
   getAccountCharacterStatus,
-  mapAuthError,
   validateLoginInput,
 } from '../utils/recovery';
 
 interface LoginCardProps {
   initialMode?: 'login' | 'signup';
   onForgotPassword: () => void;
-  onAuthSuccess?: (session: AppSession) => void;
+  onAuthSuccess?: (account: {id: string; email: string}) => void;
   onNotify?: (message: string, title?: string) => void;
 }
 
@@ -27,8 +25,6 @@ export function LoginCard({
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
-  const [authError, setAuthError] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const formWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const charStatus = getAccountCharacterStatus(email);
@@ -58,16 +54,12 @@ export function LoginCard({
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSubmitting) {
-      return;
-    }
 
     const validation = validateLoginInput(email, password);
     setEmailError(validation.emailError);
     setPasswordError(validation.passwordError);
-    setAuthError('');
 
     if (!validation.isValid) {
       triggerShake();
@@ -75,40 +67,17 @@ export function LoginCard({
     }
 
     const trimmedEmail = email.trim();
-    setIsSubmitting(true);
-
-    try {
-      const endpoint =
-        mode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
-      const result = await apiRequest<AppSession>(endpoint, {
-        method: 'POST',
-        body: {email: trimmedEmail, password},
-      });
-
-      if (result.ok === false) {
-        setAuthError(
-          mapAuthError(
-            {message: result.error},
-            mode === 'signup'
-              ? 'Unable to create your account.'
-              : 'Unable to sign in. Please try again.',
-          ),
-        );
-        triggerShake();
-        return;
-      }
-
-      setPassword('');
-      onNotify?.(
-        mode === 'signup'
-          ? `Account created and signed in as ${trimmedEmail}.`
-          : `Signed in as ${trimmedEmail}.`,
-        mode === 'signup' ? 'Welcome' : 'Welcome back',
-      );
-      onAuthSuccess?.(result.data);
-    } finally {
-      setIsSubmitting(false);
-    }
+    setPassword('');
+    onNotify?.(
+      mode === 'signup'
+        ? `Account created and signed in as ${trimmedEmail}.`
+        : `Signed in as ${trimmedEmail}.`,
+      mode === 'signup' ? 'Welcome' : 'Welcome back',
+    );
+    onAuthSuccess?.({
+      id: 'session-user',
+      email: trimmedEmail,
+    });
   };
 
   return (
@@ -147,13 +116,10 @@ export function LoginCard({
                 aria-describedby={emailError ? 'login-email-error' : undefined}
                 placeholder="Email address"
                 maxLength={MAX_ACCOUNT_LENGTH}
-                readOnly={isSubmitting}
                 value={email}
                 onChange={(e) => {
-                  if (isSubmitting) return;
                   setEmail(e.target.value.slice(0, MAX_ACCOUNT_LENGTH));
                   if (emailError) setEmailError('');
-                  if (authError) setAuthError('');
                 }}
                 required
                 className={`peer w-full py-[14px] pr-[14px] pl-[42px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -201,7 +167,7 @@ export function LoginCard({
 
             <div
               className={`relative ${
-                passwordError || authError ? 'mb-[8px]' : 'mb-[15px]'
+                passwordError ? 'mb-[8px]' : 'mb-[15px]'
               }`}
             >
               <input
@@ -216,13 +182,10 @@ export function LoginCard({
                   passwordError ? 'login-password-error' : undefined
                 }
                 placeholder="Password"
-                readOnly={isSubmitting}
                 value={password}
                 onChange={(e) => {
-                  if (isSubmitting) return;
                   setPassword(e.target.value);
                   if (passwordError) setPasswordError('');
-                  if (authError) setAuthError('');
                 }}
                 required
                 className={`peer w-full py-[14px] pr-[42px] pl-[42px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -263,37 +226,11 @@ export function LoginCard({
               </p>
             )}
 
-            {authError && (
-              <p
-                id="login-auth-error"
-                role="alert"
-                className="text-[#ed4956] dark:text-[#f87171] text-[13px] text-left mb-[15px]"
-              >
-                {authError}
-              </p>
-            )}
-
             <button
               type="submit"
-              disabled={isSubmitting}
-              aria-busy={isSubmitting}
-              className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] disabled:bg-[#7cc8fb] dark:disabled:bg-[#0095f6]/40 disabled:hover:bg-[#7cc8fb] disabled:cursor-not-allowed text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+              className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2
-                    className="w-4 h-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {mode === 'login' ? 'Signing in...' : 'Creating account...'}
-                  </span>
-                </>
-              ) : mode === 'login' ? (
-                'Log In'
-              ) : (
-                'Sign Up'
-              )}
+              {mode === 'login' ? 'Log In' : 'Sign Up'}
             </button>
           </form>
         </div>
@@ -313,7 +250,6 @@ export function LoginCard({
               setMode((prev) => (prev === 'login' ? 'signup' : 'login'));
               setEmailError('');
               setPasswordError('');
-              setAuthError('');
             }}
             className="text-[#0095f6] hover:text-[#1877f2] bg-transparent border-0 text-[13px] font-semibold cursor-pointer"
           >

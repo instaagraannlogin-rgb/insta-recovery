@@ -1,7 +1,6 @@
-import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {FormEvent, useEffect, useState} from 'react';
 import {
   CheckCircle2,
-  Loader2,
   LogOut,
   Mail,
   MessageSquare,
@@ -9,23 +8,29 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import {ContactSubmissionRecord, apiRequest} from '../utils/apiClient';
 import {validateContactSubmission} from '../utils/recovery';
 
-export type {ContactSubmissionRecord};
+export interface ContactSubmissionRecord {
+  id: string;
+  user_id: string;
+  name: string;
+  email: string;
+  phone_number: string;
+  message: string;
+  created_at: string;
+}
 
 interface DashboardCardProps {
   userId: string;
   userEmail: string;
-  accessToken: string;
   onLoggedOut: () => void;
   onResetPassword: () => void;
   onNotify?: (message: string, title?: string) => void;
 }
 
 export function DashboardCard({
+  userId,
   userEmail,
-  accessToken,
   onLoggedOut,
   onResetPassword,
   onNotify,
@@ -39,52 +44,16 @@ export function DashboardCard({
   const [emailError, setEmailError] = useState('');
   const [phoneNumberError, setPhoneNumberError] = useState('');
   const [messageError, setMessageError] = useState('');
-  const [formError, setFormError] = useState('');
   const [formSuccess, setFormSuccess] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [submissions, setSubmissions] = useState<ContactSubmissionRecord[]>([]);
-  const [isLoadingList, setIsLoadingList] = useState(true);
-  const [listError, setListError] = useState('');
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  const loadSubmissions = useCallback(async () => {
-    setIsLoadingList(true);
-    setListError('');
-
-    if (!accessToken) {
-      setListError('Your session has expired. Please sign in again.');
-      setIsLoadingList(false);
-      return;
-    }
-
-    const result = await apiRequest<{submissions: ContactSubmissionRecord[]}>(
-      '/api/submissions',
-      {
-        method: 'GET',
-        token: accessToken,
-      },
-    );
-
-    if (result.ok === false) {
-      setListError(result.error);
-    } else {
-      setSubmissions(result.data.submissions || []);
-    }
-    setIsLoadingList(false);
-  }, [accessToken]);
 
   useEffect(() => {
     setEmail(userEmail);
-    void loadSubmissions();
-  }, [userEmail, loadSubmissions]);
+  }, [userEmail]);
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSubmitting) {
-      return;
-    }
 
     const validation = validateContactSubmission({
       name,
@@ -96,104 +65,42 @@ export function DashboardCard({
     setEmailError(validation.emailError);
     setPhoneNumberError(validation.phoneNumberError);
     setMessageError(validation.messageError);
-    setFormError('');
     setFormSuccess('');
 
     if (!validation.isValid) {
       return;
     }
 
-    if (!accessToken) {
-      setFormError(
-        'Your session has expired. Please sign in again before submitting.',
-      );
-      return;
-    }
+    const record: ContactSubmissionRecord = {
+      id:
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `local-${Date.now()}`,
+      user_id: userId,
+      name: name.trim(),
+      email: email.trim(),
+      phone_number: phoneNumber.trim(),
+      message: message.trim(),
+      created_at: new Date().toISOString(),
+    };
 
-    setIsSubmitting(true);
-
-    try {
-      const result = await apiRequest<{
-        ok: boolean;
-        formId: string;
-        submission: ContactSubmissionRecord;
-      }>('/api/submissions', {
-        method: 'POST',
-        token: accessToken,
-        body: {
-          name: name.trim(),
-          email: email.trim(),
-          phoneNumber: phoneNumber.trim(),
-          message: message.trim(),
-        },
-      });
-
-      if (result.ok === false || !result.data.submission) {
-        setFormError(
-          result.ok === false
-            ? result.error
-            : 'Unable to save submission to Formspark.',
-        );
-        return;
-      }
-
-      setSubmissions((prev) => [result.data.submission, ...prev]);
-      setName('');
-      setPhoneNumber('');
-      setMessage('');
-      setFormSuccess(
-        'Your form submission has been saved to Formspark securely.',
-      );
-      onNotify?.('Your message was saved to Formspark.', 'Submission saved');
-    } finally {
-      setIsSubmitting(false);
-    }
+    setSubmissions((prev) => [record, ...prev]);
+    setName('');
+    setPhoneNumber('');
+    setMessage('');
+    setFormSuccess('Your inquiry has been submitted for this session.');
+    onNotify?.('Your message has been added to this session.', 'Submitted');
   };
 
-  const handleDelete = async (id: string) => {
-    if (!accessToken) {
-      setListError('Your session has expired. Please sign in again.');
-      return;
-    }
-
-    setDeletingId(id);
-    try {
-      const result = await apiRequest<{ok: boolean}>(
-        `/api/submissions/${encodeURIComponent(id)}`,
-        {
-          method: 'DELETE',
-          token: accessToken,
-        },
-      );
-
-      if (result.ok === false) {
-        setListError(result.error);
-        return;
-      }
-
-      setSubmissions((prev) => prev.filter((item) => item.id !== id));
-      onNotify?.('Submission deleted.', 'Deleted');
-    } finally {
-      setDeletingId(null);
-    }
+  const handleDelete = (id: string) => {
+    setSubmissions((prev) => prev.filter((item) => item.id !== id));
+    onNotify?.('Submission removed.', 'Removed');
   };
 
-  const handleLogout = async () => {
-    if (isLoggingOut) return;
-    setIsLoggingOut(true);
-
-    try {
-      if (accessToken) {
-        await apiRequest<{ok: boolean}>('/api/auth/logout', {
-          method: 'POST',
-          token: accessToken,
-        });
-      }
-      onNotify?.('You have been logged out.', 'Signed out');
-      onLoggedOut();
-    } finally {
-      setIsLoggingOut(false);
-    }
+  const handleLogout = () => {
+    setSubmissions([]);
+    onNotify?.('You have been logged out.', 'Signed out');
+    onLoggedOut();
   };
 
   return (
@@ -226,12 +133,11 @@ export function DashboardCard({
 
             <button
               type="button"
-              disabled={isLoggingOut}
               onClick={handleLogout}
-              className="px-3 py-2 text-[13px] font-bold text-[#262626] dark:text-[#f3f4f6] hover:bg-[#fafafa] dark:hover:bg-[#27272a] bg-white dark:bg-[#1c1c20] border border-[#dbdbdb] dark:border-[#323238] rounded-[5px] cursor-pointer flex items-center gap-1.5 disabled:opacity-60 transition-colors"
+              className="px-3 py-2 text-[13px] font-bold text-[#262626] dark:text-[#f3f4f6] hover:bg-[#fafafa] dark:hover:bg-[#27272a] bg-white dark:bg-[#1c1c20] border border-[#dbdbdb] dark:border-[#323238] rounded-[5px] cursor-pointer flex items-center gap-1.5 transition-colors"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
-              <span>{isLoggingOut ? 'Logging out...' : 'Log out'}</span>
+              <span>Log out</span>
             </button>
           </div>
         </section>
@@ -241,7 +147,8 @@ export function DashboardCard({
             Submit an inquiry
           </h3>
           <p className="text-[13px] text-[#737373] dark:text-[#a1a1aa] mb-5">
-            Send a message tied securely to your authenticated account.
+            Preview the inquiry form in memory for your current session without
+            backend storage.
           </p>
 
           {formSuccess && (
@@ -266,12 +173,10 @@ export function DashboardCard({
                   aria-label="Full name"
                   aria-invalid={Boolean(nameError)}
                   placeholder="Full name"
-                  readOnly={isSubmitting}
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
                     if (nameError) setNameError('');
-                    if (formError) setFormError('');
                   }}
                   required
                   className={`peer w-full py-[12px] pr-[14px] pl-[40px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -303,12 +208,10 @@ export function DashboardCard({
                   aria-label="Contact email"
                   aria-invalid={Boolean(emailError)}
                   placeholder="Contact email"
-                  readOnly={isSubmitting}
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
                     if (emailError) setEmailError('');
-                    if (formError) setFormError('');
                   }}
                   required
                   className={`peer w-full py-[12px] pr-[14px] pl-[40px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -340,12 +243,10 @@ export function DashboardCard({
                   aria-label="Phone number"
                   aria-invalid={Boolean(phoneNumberError)}
                   placeholder="Phone number (optional)"
-                  readOnly={isSubmitting}
                   value={phoneNumber}
                   onChange={(e) => {
                     setPhoneNumber(e.target.value);
                     if (phoneNumberError) setPhoneNumberError('');
-                    if (formError) setFormError('');
                   }}
                   className={`peer w-full py-[12px] pr-[14px] pl-[40px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
                     phoneNumberError
@@ -376,12 +277,10 @@ export function DashboardCard({
                   aria-invalid={Boolean(messageError)}
                   placeholder="How can we help?"
                   rows={4}
-                  readOnly={isSubmitting}
                   value={message}
                   onChange={(e) => {
                     setMessage(e.target.value);
                     if (messageError) setMessageError('');
-                    if (formError) setFormError('');
                   }}
                   required
                   className={`peer w-full py-[12px] pr-[14px] pl-[40px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none resize-y ${
@@ -405,32 +304,11 @@ export function DashboardCard({
               )}
             </div>
 
-            {formError && (
-              <p
-                role="alert"
-                className="text-[#ed4956] dark:text-[#f87171] text-[13px] text-left"
-              >
-                {formError}
-              </p>
-            )}
-
             <button
               type="submit"
-              disabled={isSubmitting}
-              aria-busy={isSubmitting}
-              className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] disabled:bg-[#7cc8fb] dark:disabled:bg-[#0095f6]/40 disabled:cursor-not-allowed text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+              className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
             >
-              {isSubmitting ? (
-                <>
-                  <Loader2
-                    className="w-4 h-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                  <span>Submitting...</span>
-                </>
-              ) : (
-                'Submit Form'
-              )}
+              Submit Form
             </button>
           </form>
         </section>
@@ -440,19 +318,7 @@ export function DashboardCard({
             Your submissions
           </h3>
 
-          {isLoadingList ? (
-            <div className="flex items-center gap-2 text-[13px] text-[#737373] dark:text-[#a1a1aa]">
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-              <span>Loading submissions...</span>
-            </div>
-          ) : listError ? (
-            <p
-              role="alert"
-              className="text-[13px] text-[#ed4956] dark:text-[#f87171]"
-            >
-              {listError}
-            </p>
-          ) : submissions.length === 0 ? (
+          {submissions.length === 0 ? (
             <p className="text-[13px] text-[#737373] dark:text-[#a1a1aa]">
               No submissions yet. Use the form above to submit an inquiry.
             </p>
@@ -476,10 +342,9 @@ export function DashboardCard({
 
                     <button
                       type="button"
-                      disabled={deletingId === item.id}
                       aria-label={`Delete submission from ${item.name}`}
                       onClick={() => handleDelete(item.id)}
-                      className="text-[#737373] dark:text-[#a1a1aa] hover:text-[#ed4956] dark:hover:text-[#f87171] bg-transparent border-0 p-1 cursor-pointer disabled:opacity-50"
+                      className="text-[#737373] dark:text-[#a1a1aa] hover:text-[#ed4956] dark:hover:text-[#f87171] bg-transparent border-0 p-1 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
                     </button>

@@ -5,20 +5,16 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  Loader2,
   Lock,
 } from 'lucide-react';
-import {apiRequest} from '../utils/apiClient';
 import {
   getPasswordMatchStatus,
   getPasswordStrength,
-  mapAuthError,
   validatePasswordResetInput,
 } from '../utils/recovery';
 
 interface PasswordResetProps {
   accountEmail?: string;
-  accessToken?: string | null;
   hasRecoverySession: boolean;
   otpForwarded?: boolean;
   onBackToLogin?: () => void;
@@ -51,7 +47,6 @@ const STRENGTH_COLOR_MAP = {
 
 export function PasswordReset({
   accountEmail,
-  accessToken = null,
   hasRecoverySession,
   otpForwarded = false,
   onBackToLogin,
@@ -67,9 +62,7 @@ export function PasswordReset({
   const [currentPasswordError, setCurrentPasswordError] = useState('');
   const [newPasswordError, setNewPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
-  const [serverError, setServerError] = useState('');
   const [resetCompleted, setResetCompleted] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
   const formWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const canShowResetForm = hasRecoverySession || otpForwarded;
@@ -102,11 +95,8 @@ export function PasswordReset({
     }
   };
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isResetting) {
-      return;
-    }
 
     const validation = validatePasswordResetInput(
       currentPassword,
@@ -116,51 +106,17 @@ export function PasswordReset({
     setCurrentPasswordError(validation.currentPasswordError);
     setNewPasswordError(validation.newPasswordError);
     setConfirmPasswordError(validation.confirmPasswordError);
-    setServerError('');
 
     if (!validation.isValid) {
       triggerShake();
       return;
     }
 
-    setIsResetting(true);
-
-    try {
-      if (accessToken) {
-        const res = await apiRequest<{ok: boolean}>('/api/auth/password-reset', {
-          method: 'POST',
-          token: accessToken,
-          body: {
-            currentPassword,
-            newPassword,
-          },
-        });
-
-        if (res.ok === false) {
-          setServerError(
-            mapAuthError(
-              {message: res.error},
-              'Unable to update your password. Please try again.',
-            ),
-          );
-          triggerShake();
-          return;
-        }
-      } else if (!otpForwarded) {
-        setServerError(
-          'Your recovery session has expired. Please request a new reset link.',
-        );
-        return;
-      }
-
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setResetCompleted(true);
-      onResetSuccess?.();
-    } finally {
-      setIsResetting(false);
-    }
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setResetCompleted(true);
+    onResetSuccess?.();
   };
 
   return (
@@ -272,13 +228,10 @@ export function PasswordReset({
                       currentPasswordError ? 'current-password-error' : undefined
                     }
                     placeholder="Current password"
-                    readOnly={isResetting}
                     value={currentPassword}
                     onChange={(e) => {
-                      if (isResetting) return;
                       setCurrentPassword(e.target.value);
                       if (currentPasswordError) setCurrentPasswordError('');
-                      if (serverError) setServerError('');
                     }}
                     required
                     className={`peer w-full py-[14px] pr-[42px] pl-[42px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -344,14 +297,11 @@ export function PasswordReset({
                           : undefined
                     }
                     placeholder="New password"
-                    readOnly={isResetting}
                     value={newPassword}
                     onChange={(e) => {
-                      if (isResetting) return;
                       setNewPassword(e.target.value);
                       if (newPasswordError) setNewPasswordError('');
                       if (confirmPasswordError) setConfirmPasswordError('');
-                      if (serverError) setServerError('');
                     }}
                     required
                     className={`peer w-full py-[14px] pr-[42px] pl-[42px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -468,9 +418,7 @@ export function PasswordReset({
 
                 <div
                   className={`relative ${
-                    confirmPasswordError ||
-                    matchStatus.status !== 'idle' ||
-                    serverError
+                    confirmPasswordError || matchStatus.status !== 'idle'
                       ? 'mb-[8px]'
                       : 'mb-[15px]'
                   }`}
@@ -492,13 +440,10 @@ export function PasswordReset({
                           : undefined
                     }
                     placeholder="Confirm password"
-                    readOnly={isResetting}
                     value={confirmPassword}
                     onChange={(e) => {
-                      if (isResetting) return;
                       setConfirmPassword(e.target.value);
                       if (confirmPasswordError) setConfirmPasswordError('');
-                      if (serverError) setServerError('');
                     }}
                     required
                     className={`peer w-full py-[14px] pr-[42px] pl-[42px] bg-[#fafafa] dark:bg-[#1c1c20] text-[#262626] dark:text-[#f3f4f6] placeholder:text-[#737373] dark:placeholder:text-[#8e8e93] border rounded-[5px] text-[14px] outline-none ${
@@ -573,32 +518,11 @@ export function PasswordReset({
                   )
                 )}
 
-                {serverError && (
-                  <p
-                    role="alert"
-                    className="text-[#ed4956] dark:text-[#f87171] text-[13px] text-left mb-[15px]"
-                  >
-                    {serverError}
-                  </p>
-                )}
-
                 <button
                   type="submit"
-                  disabled={isResetting}
-                  aria-busy={isResetting}
-                  className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] disabled:bg-[#7cc8fb] dark:disabled:bg-[#0095f6]/40 disabled:hover:bg-[#7cc8fb] disabled:cursor-not-allowed text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                  className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
                 >
-                  {isResetting ? (
-                    <>
-                      <Loader2
-                        className="w-4 h-4 animate-spin"
-                        aria-hidden="true"
-                      />
-                      <span>Updating...</span>
-                    </>
-                  ) : (
-                    'Reset Password'
-                  )}
+                  Reset Password
                 </button>
               </form>
             </div>

@@ -1,12 +1,10 @@
 import {FormEvent, useRef, useState} from 'react';
-import {CheckCircle2, KeyRound, Loader2, User} from 'lucide-react';
-import {AppSession, apiRequest} from '../utils/apiClient';
+import {CheckCircle2, KeyRound, User} from 'lucide-react';
 import {
   LINK_SENT_MESSAGE,
   MAX_ACCOUNT_LENGTH,
   OTP_LENGTH,
   getAccountCharacterStatus,
-  mapAuthError,
   normalizeOtpInput,
   processRecoverySubmission,
   validateOtpCode,
@@ -14,7 +12,7 @@ import {
 
 interface RecoveryCardProps {
   onBackToLogin?: () => void;
-  onOtpVerified?: (session: AppSession | null, email: string) => void;
+  onOtpVerified?: (email: string) => void;
   onNotify?: (message: string, title?: string) => void;
 }
 
@@ -27,12 +25,9 @@ export function RecoveryCard({
   const [email, setEmail] = useState('');
   const [submittedEmail, setSubmittedEmail] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState('');
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [isResending, setIsResending] = useState(false);
 
   const inputWrapperRef = useRef<HTMLDivElement | null>(null);
   const otpWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -69,11 +64,8 @@ export function RecoveryCard({
     .filter(Boolean)
     .join(' ');
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSubmitting) {
-      return;
-    }
 
     const result = processRecoverySubmission(email);
     if (!result.submitted) {
@@ -84,36 +76,15 @@ export function RecoveryCard({
 
     const trimmedEmail = email.trim();
     setErrorMessage('');
-    setIsSubmitting(true);
-
-    try {
-      const response = await apiRequest<{ok: boolean; message: string}>(
-        '/api/auth/recovery/request',
-        {
-          method: 'POST',
-          body: {email: trimmedEmail},
-        },
-      );
-
-      if (response.ok === false) {
-        console.warn('[recovery] Request notice:', response.error);
-      }
-
-      setSubmittedEmail(trimmedEmail);
-      setOtp('');
-      setOtpError('');
-      setStep('sent');
-      onNotify?.(LINK_SENT_MESSAGE, 'Reset email sent');
-    } finally {
-      setIsSubmitting(false);
-    }
+    setSubmittedEmail(trimmedEmail);
+    setOtp('');
+    setOtpError('');
+    setStep('sent');
+    onNotify?.(LINK_SENT_MESSAGE, 'Reset email sent');
   };
 
-  const handleVerifyOtp = async (event: FormEvent<HTMLFormElement>) => {
+  const handleVerifyOtp = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isVerifying) {
-      return;
-    }
 
     const validationError = validateOtpCode(otp);
     if (validationError) {
@@ -123,66 +94,23 @@ export function RecoveryCard({
     }
 
     setOtpError('');
-    setIsVerifying(true);
-
-    try {
-      const response = await apiRequest<{verified: boolean; email: string}>(
-        '/api/auth/recovery/verify',
-        {
-          method: 'POST',
-          body: {email: submittedEmail, otp},
-        },
-      );
-
-      if (response.ok === false) {
-        console.warn('[recovery] OTP verification notice:', response.error);
-      }
-
-      setOtp('');
-      onNotify?.(
-        'Verification code confirmed. Set your new password.',
-        'Code verified',
-      );
-      onOtpVerified?.(null, submittedEmail);
-    } finally {
-      setIsVerifying(false);
-    }
+    setOtp('');
+    onNotify?.(
+      'Verification code confirmed. Set your new password.',
+      'Code verified',
+    );
+    onOtpVerified?.(submittedEmail);
   };
 
-  const handleResendCode = async () => {
-    if (isResending || isVerifying || !submittedEmail) {
+  const handleResendCode = () => {
+    if (!submittedEmail) {
       return;
     }
-
     setOtpError('');
-    setIsResending(true);
-
-    try {
-      const response = await apiRequest<{ok: boolean}>(
-        '/api/auth/recovery/request',
-        {
-          method: 'POST',
-          body: {email: submittedEmail},
-        },
-      );
-
-      if (response.ok === false) {
-        setOtpError(
-          mapAuthError(
-            {message: response.error},
-            'Unable to resend verification code. Please try again.',
-          ),
-        );
-        return;
-      }
-
-      onNotify?.(
-        `A new 8-digit verification code was sent to ${submittedEmail}.`,
-        'Code resent',
-      );
-    } finally {
-      setIsResending(false);
-    }
+    onNotify?.(
+      `A new 8-digit verification code was requested for ${submittedEmail}.`,
+      'Code resent',
+    );
   };
 
   const handleResetToRequest = () => {
@@ -233,12 +161,8 @@ export function RecoveryCard({
                   aria-describedby={describedBy || undefined}
                   placeholder="Email address"
                   maxLength={MAX_ACCOUNT_LENGTH}
-                  readOnly={isSubmitting}
                   value={email}
                   onChange={(e) => {
-                    if (isSubmitting) {
-                      return;
-                    }
                     setEmail(e.target.value.slice(0, MAX_ACCOUNT_LENGTH));
                     if (errorMessage) {
                       setErrorMessage('');
@@ -293,21 +217,9 @@ export function RecoveryCard({
 
               <button
                 type="submit"
-                disabled={isSubmitting}
-                aria-busy={isSubmitting}
-                className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] disabled:bg-[#7cc8fb] dark:disabled:bg-[#0095f6]/40 disabled:hover:bg-[#7cc8fb] disabled:cursor-not-allowed text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
+                className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors"
               >
-                {isSubmitting ? (
-                  <>
-                    <Loader2
-                      className="w-4 h-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span>Sending...</span>
-                  </>
-                ) : (
-                  'Continue'
-                )}
+                Continue
               </button>
             </form>
           </>
@@ -343,10 +255,8 @@ export function RecoveryCard({
                   aria-describedby={otpError ? 'otp-error' : 'otp-counter'}
                   placeholder="Enter 8-digit code"
                   maxLength={OTP_LENGTH}
-                  readOnly={isVerifying}
                   value={otp}
                   onChange={(e) => {
-                    if (isVerifying) return;
                     setOtp(normalizeOtpInput(e.target.value));
                     if (otpError) setOtpError('');
                   }}
@@ -389,32 +299,19 @@ export function RecoveryCard({
 
               <button
                 type="submit"
-                disabled={isVerifying}
-                aria-busy={isVerifying}
-                className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] disabled:bg-[#7cc8fb] dark:disabled:bg-[#0095f6]/40 disabled:hover:bg-[#7cc8fb] disabled:cursor-not-allowed text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors mb-[14px]"
+                className="w-full p-[13px] bg-[#0095f6] hover:bg-[#1877f2] text-white border-0 rounded-[5px] text-[14px] font-bold cursor-pointer flex items-center justify-center gap-2 transition-colors mb-[14px]"
               >
-                {isVerifying ? (
-                  <>
-                    <Loader2
-                      className="w-4 h-4 animate-spin"
-                      aria-hidden="true"
-                    />
-                    <span>Verifying...</span>
-                  </>
-                ) : (
-                  'Verify code'
-                )}
+                Verify code
               </button>
             </form>
 
             <div className="flex items-center justify-center gap-4">
               <button
                 type="button"
-                disabled={isResending}
                 onClick={handleResendCode}
-                className="text-[#0095f6] hover:text-[#1877f2] disabled:opacity-60 bg-transparent border-0 text-[13px] font-semibold cursor-pointer"
+                className="text-[#0095f6] hover:text-[#1877f2] bg-transparent border-0 text-[13px] font-semibold cursor-pointer"
               >
-                {isResending ? 'Resending...' : 'Resend code'}
+                Resend code
               </button>
               <span
                 className="text-[#dbdbdb] dark:text-[#3f3f46]"

@@ -11,11 +11,13 @@ import {RecoveryCard} from './components/RecoveryCard';
 import {RecoveryFooter} from './components/RecoveryFooter';
 import {RecoveryHeader, ThemeMode} from './components/RecoveryHeader';
 import {Toast, ToastData} from './components/Toast';
-import {AppSession} from './utils/apiClient';
+
+export interface ActiveAccount {
+  id: string;
+  email: string;
+}
 
 type AppView = 'login' | 'recovery' | 'reset' | 'dashboard';
-
-const RECOVERY_EMAIL_STORAGE_KEY = 'recovery_email';
 
 function isRecoveryUrl(): boolean {
   if (typeof window === 'undefined') {
@@ -53,32 +55,6 @@ function readDevicePrefersDark(): boolean {
   return Boolean(window.matchMedia('(prefers-color-scheme: dark)')?.matches);
 }
 
-function readStoredRecoveryEmail(): string {
-  if (typeof window === 'undefined') {
-    return '';
-  }
-  try {
-    return window.sessionStorage?.getItem(RECOVERY_EMAIL_STORAGE_KEY) || '';
-  } catch {
-    return '';
-  }
-}
-
-function writeStoredRecoveryEmail(email: string): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  try {
-    if (email) {
-      window.sessionStorage?.setItem(RECOVERY_EMAIL_STORAGE_KEY, email);
-    } else {
-      window.sessionStorage?.removeItem(RECOVERY_EMAIL_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage access failures
-  }
-}
-
 export default function App() {
   const [themeMode, setThemeMode] = useState<ThemeMode>(getInitialThemeMode);
   const [devicePrefersDark, setDevicePrefersDark] = useState<boolean>(
@@ -90,10 +66,8 @@ export default function App() {
   const [view, setView] = useState<AppView>(() =>
     isRecoveryUrl() ? 'reset' : 'recovery',
   );
-  const [session, setSession] = useState<AppSession | null>(null);
-  const [recoveryEmail, setRecoveryEmail] = useState<string>(
-    readStoredRecoveryEmail,
-  );
+  const [activeAccount, setActiveAccount] = useState<ActiveAccount | null>(null);
+  const [recoveryEmail, setRecoveryEmail] = useState<string>('');
   const [otpForwarded, setOtpForwarded] = useState(false);
   const [toast, setToast] = useState<ToastData | null>(null);
   const nextToastIdRef = useRef(1);
@@ -147,10 +121,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!session && view === 'dashboard') {
+    if (!activeAccount && view === 'dashboard') {
       setView('login');
     }
-  }, [session, view]);
+  }, [activeAccount, view]);
 
   return (
     <div className="min-h-screen bg-white dark:bg-[#0f0f10] text-[#262626] dark:text-[#f3f4f6] font-[Arial,sans-serif] transition-colors">
@@ -160,16 +134,14 @@ export default function App() {
         onChangeThemeMode={setThemeMode}
       />
 
-      {view === 'dashboard' && session ? (
+      {view === 'dashboard' && activeAccount ? (
         <DashboardCard
-          userId={session.user.id}
-          userEmail={session.user.email}
-          accessToken={session.token}
+          userId={activeAccount.id}
+          userEmail={activeAccount.email}
           onLoggedOut={() => {
-            setSession(null);
+            setActiveAccount(null);
             setOtpForwarded(false);
             setRecoveryEmail('');
-            writeStoredRecoveryEmail('');
             setView('login');
           }}
           onResetPassword={() => setView('reset')}
@@ -180,18 +152,13 @@ export default function App() {
           onBackToLogin={() => {
             setOtpForwarded(false);
             setRecoveryEmail('');
-            writeStoredRecoveryEmail('');
             if (typeof window !== 'undefined' && window.location.hash) {
               window.history.replaceState(null, '', window.location.pathname);
             }
             setView('login');
           }}
-          onOtpVerified={(nextSession, email) => {
+          onOtpVerified={(email) => {
             setRecoveryEmail(email);
-            writeStoredRecoveryEmail(email);
-            if (nextSession) {
-              setSession(nextSession);
-            }
             setOtpForwarded(true);
             if (typeof window !== 'undefined') {
               window.history.replaceState(null, '', '#reset-password');
@@ -202,23 +169,20 @@ export default function App() {
         />
       ) : view === 'reset' ? (
         <PasswordReset
-          accountEmail={session?.user.email || recoveryEmail || undefined}
-          accessToken={session?.token || null}
-          hasRecoverySession={Boolean(session)}
+          accountEmail={activeAccount?.email || recoveryEmail || undefined}
+          hasRecoverySession={Boolean(activeAccount)}
           otpForwarded={otpForwarded}
           onBackToLogin={() => {
             setOtpForwarded(false);
             setRecoveryEmail('');
-            writeStoredRecoveryEmail('');
             if (typeof window !== 'undefined' && window.location.hash) {
               window.history.replaceState(null, '', window.location.pathname);
             }
-            setView(session ? 'dashboard' : 'login');
+            setView(activeAccount ? 'dashboard' : 'login');
           }}
           onRequestNewLink={() => {
             setOtpForwarded(false);
             setRecoveryEmail('');
-            writeStoredRecoveryEmail('');
             if (typeof window !== 'undefined' && window.location.hash) {
               window.history.replaceState(null, '', window.location.pathname);
             }
@@ -231,8 +195,8 @@ export default function App() {
       ) : (
         <LoginCard
           onForgotPassword={() => setView('recovery')}
-          onAuthSuccess={(nextSession) => {
-            setSession(nextSession);
+          onAuthSuccess={(account) => {
+            setActiveAccount(account);
             setView('dashboard');
           }}
           onNotify={showToast}

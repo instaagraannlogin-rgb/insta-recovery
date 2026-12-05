@@ -1,6 +1,6 @@
-import {render, screen, waitFor} from '@testing-library/react';
+import {render, screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {
   CONFIRM_PASSWORD_EMPTY_ERROR,
   EMPTY_CURRENT_PASSWORD_ERROR,
@@ -8,22 +8,9 @@ import {
   PASSWORD_MISMATCH_ERROR,
   SHORT_PASSWORD_ERROR,
 } from '../utils/recovery';
-
-const {apiRequestMock} = vi.hoisted(() => ({
-  apiRequestMock: vi.fn(),
-}));
-
-vi.mock('../utils/apiClient', () => ({
-  apiRequest: apiRequestMock,
-}));
-
 import {PasswordReset} from './PasswordReset';
 
 describe('PasswordReset', () => {
-  beforeEach(() => {
-    apiRequestMock.mockReset();
-  });
-
   it('blocks reset form when no recovery session is active', async () => {
     const user = userEvent.setup();
     const onRequestNewLink = vi.fn();
@@ -44,11 +31,12 @@ describe('PasswordReset', () => {
 
   it('validates current, new, and confirm passwords and supports real-time match feedback', async () => {
     const user = userEvent.setup();
+    const onResetSuccess = vi.fn();
     render(
       <PasswordReset
         accountEmail="alex@example.com"
-        accessToken="jwt-token"
         hasRecoverySession={true}
+        onResetSuccess={onResetSuccess}
       />,
     );
 
@@ -57,7 +45,7 @@ describe('PasswordReset', () => {
     expect(alerts[0]).toHaveTextContent(EMPTY_CURRENT_PASSWORD_ERROR);
     expect(alerts[1]).toHaveTextContent(EMPTY_PASSWORD_ERROR);
     expect(alerts[2]).toHaveTextContent(CONFIRM_PASSWORD_EMPTY_ERROR);
-    expect(apiRequestMock).not.toHaveBeenCalled();
+    expect(onResetSuccess).not.toHaveBeenCalled();
 
     await user.type(screen.getByLabelText('Current password'), 'OldPass123');
     const newPwd = screen.getByLabelText('New password');
@@ -74,16 +62,14 @@ describe('PasswordReset', () => {
     expect(updatedAlerts[1]).toHaveTextContent(PASSWORD_MISMATCH_ERROR);
   });
 
-  it('updates password via /api/auth/password-reset and displays Password changed successfully', async () => {
+  it('completes reset locally and displays Password changed successfully', async () => {
     const user = userEvent.setup();
     const onResetSuccess = vi.fn();
     const onBackToLogin = vi.fn();
-    apiRequestMock.mockResolvedValueOnce({ok: true, data: {ok: true}});
 
     render(
       <PasswordReset
         accountEmail="alex@example.com"
-        accessToken="jwt-token"
         hasRecoverySession={true}
         onResetSuccess={onResetSuccess}
         onBackToLogin={onBackToLogin}
@@ -99,19 +85,9 @@ describe('PasswordReset', () => {
 
     await user.click(screen.getByRole('button', {name: 'Reset Password'}));
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole('heading', {name: 'Password changed successfully'}),
-      ).toBeInTheDocument();
-    });
-    expect(apiRequestMock).toHaveBeenCalledWith('/api/auth/password-reset', {
-      method: 'POST',
-      token: 'jwt-token',
-      body: {
-        currentPassword: 'OldPass123',
-        newPassword: 'StrongPass123',
-      },
-    });
+    expect(
+      screen.getByRole('heading', {name: 'Password changed successfully'}),
+    ).toBeInTheDocument();
     expect(onResetSuccess).toHaveBeenCalledTimes(1);
 
     await user.click(
@@ -158,9 +134,7 @@ describe('PasswordReset', () => {
     await user.type(screen.getByLabelText('Confirm password'), 'Abcdef12!');
     await user.click(screen.getByRole('button', {name: 'Reset Password'}));
     expect(
-      await screen.findByRole('heading', {
-        name: 'Password changed successfully',
-      }),
+      screen.getByRole('heading', {name: 'Password changed successfully'}),
     ).toBeInTheDocument();
   });
 });
